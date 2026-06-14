@@ -1,0 +1,1855 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <title>巴黎 3D建筑与真实图层</title>
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Cesium.js"></script>
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.115/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+  <style>
+    html,
+    body,
+    #cesiumContainer {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #111;
+    }
+
+    #boatFollowButton {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 10;
+      min-width: 110px;
+      height: 36px;
+      padding: 0 14px;
+      border: 1px solid rgba(255, 255, 255, 0.72);
+      border-radius: 6px;
+      background: rgba(20, 28, 36, 0.78);
+      color: #fff4c2;
+      font: 14px sans-serif;
+      cursor: pointer;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    }
+
+    #boatFollowButton.is-active {
+      background: rgba(29, 104, 135, 0.88);
+      color: white;
+    }
+  </style>
+</head>
+<body>
+  <div id="cesiumContainer"></div>
+  <button id="boatFollowButton" type="button" aria-pressed="true">Follow Boat On</button>
+
+  <script>
+    Cesium.Ion.defaultAccessToken = '';
+
+    const SAMPLE_BUILDINGS_URL = './download/paris_sample.geojson';
+    const SAMPLE_PARKS_URL = './download/espaces_verts_sample.geojson';
+    const SAMPLE_ROADS_URL = './download/paris_roads_sample.geojson';
+    const SAMPLE_WATER_URL = './download/paris_water_sample.geojson';
+    const FULL_TILES_INDEX_URL = './download/tiles/index.json';
+
+    const MODEL_CENTER = {
+      longitude: 2.2799996299632475,
+      latitude: 48.84500040449785
+    };
+
+    const LAYER_PAD_DEGREES = 0.003;
+    const MAX_ROAD_FEATURES = 4000;
+    const MAX_ALL_TILES_PER_PASS = 10;
+    const MAX_BOAT_ROUTE_TILES_PER_PASS = 18;
+    const ALL_TILE_VIEW_PAD = 0.0015;
+    const BOAT_ROUTE_TILE_PAD = 0.006;
+    const TILE_RELOAD_DISTANCE = 0.006;
+    const BOAT_START_VIEW_RADIUS = 0.018;
+    const BOAT_FOLLOW_TILE_LOAD_MS = 1600;
+    const SEINE_BOAT = {
+      route: [
+        [2.2695175, 48.8406044],
+        [2.2735367, 48.844855],
+        [2.2762135, 48.8475807],
+        [2.2773364, 48.8483379],
+        [2.2781306, 48.8493335],
+        [2.2796444, 48.8506161],
+        [2.2821983, 48.8524747],
+        [2.2857736, 48.8550616],
+        [2.2872278, 48.8561501],
+        [2.2887373, 48.857206],
+        [2.2901364, 48.8583814],
+        [2.292079, 48.8598093],
+        [2.2943487, 48.8615816],
+        [2.2956982, 48.862193],
+        [2.296866, 48.8626599],
+        [2.2994962, 48.8633434],
+        [2.30145, 48.863477],
+        [2.3015455, 48.8634835],
+        [2.301664, 48.8634916],
+        [2.3017428, 48.863497],
+        [2.3069783, 48.8635611],
+        [2.3104059, 48.86375],
+        [2.3134756, 48.8636609],
+        [2.3172781, 48.8637609],
+        [2.3180079, 48.863668],
+        [2.3189937, 48.8635425],
+        [2.3195717, 48.8633773],
+        [2.31992, 48.863268],
+        [2.3219806, 48.8626906],
+        [2.3245931, 48.861937],
+        [2.3247816, 48.8618826],
+        [2.3249602, 48.8618217],
+        [2.326143, 48.8614181],
+        [2.3274298, 48.860979],
+        [2.3302174, 48.8599488],
+        [2.3314743, 48.8597135],
+        [2.3320168, 48.8595746],
+        [2.3328532, 48.8593724],
+        [2.3351107, 48.8589292],
+        [2.3384698, 48.858236],
+        [2.3400898, 48.8581273],
+        [2.3418233, 48.8577958],
+        [2.3426107, 48.8576282],
+        [2.345356, 48.857044],
+        [2.3458429, 48.8569401],
+        [2.3468041, 48.8567282],
+        [2.347926, 48.8563146],
+        [2.3486817, 48.8561052],
+        [2.3505914, 48.8554575],
+        [2.3522295, 48.8546776],
+        [2.3525634, 48.8537276],
+        [2.3527544, 48.8527909],
+        [2.3531932, 48.8517549],
+        [2.3535973, 48.8514129],
+        [2.353857, 48.8511856],
+        [2.3554838, 48.8506818],
+        [2.3567617, 48.850281],
+        [2.3579065, 48.8497737],
+        [2.3587373, 48.8494975],
+        [2.3601256, 48.8490315],
+        [2.3614016, 48.84847],
+        [2.3643773, 48.8462946],
+        [2.3667304, 48.8445506],
+        [2.3671198, 48.8442789],
+        [2.3675127, 48.8440078],
+        [2.3679465, 48.8436873],
+        [2.3729029, 48.8400253],
+        [2.3752255, 48.837917],
+        [2.3775206, 48.8358335],
+        [2.3857059, 48.8291394],
+        [2.3876423, 48.8275402],
+        [2.3897747, 48.826065],
+        [2.3902559, 48.8257262]
+      ],
+      speedMetersPerSecond: 38,
+      lengthMeters: 240,
+      widthMeters: 48,
+      scale: 1.2,
+      routeOffsetMeters: 0
+    };
+    const EIFFEL_TOWER = {
+      longitude: 2.294481,
+      latitude: 48.85837,
+      heightMeters: 324,
+      baseMeters: 124
+    };
+    const PARIS_LANDMARKS = {
+      arcDeTriomphe: {
+        longitude: 2.295028,
+        latitude: 48.873792,
+        headingDegrees: 116,
+        scale: 2.35
+      },
+      notreDame: {
+        longitude: 2.349902,
+        latitude: 48.852968,
+        headingDegrees: 95,
+        scale: 1.85
+      },
+      louvre: {
+        longitude: 2.336389,
+        latitude: 48.860611,
+        headingDegrees: 82,
+        scale: 1.9
+      },
+      sacreCoeur: {
+        longitude: 2.343104,
+        latitude: 48.886705,
+        headingDegrees: 170,
+        scale: 1.85
+      },
+      invalides: {
+        longitude: 2.312583,
+        latitude: 48.855,
+        headingDegrees: 103,
+        scale: 1.9
+      }
+    };
+    const FIREWORK_TRIGGER_METERS = 900;
+    const FIREWORK_COOLDOWN_SECONDS = 12;
+    const FIREWORK_LIFE_SECONDS = 4.8;
+    const FIREWORK_CHECK_MS = 500;
+    const FIREWORK_LANDMARKS = [
+      { key: 'eiffel', name: '埃菲尔铁塔', longitude: EIFFEL_TOWER.longitude, latitude: EIFFEL_TOWER.latitude, height: 250, triggerMeters: 1050 },
+      { key: 'invalides', name: '荣军院', longitude: PARIS_LANDMARKS.invalides.longitude, latitude: PARIS_LANDMARKS.invalides.latitude, height: 132, triggerMeters: 1100 },
+      { key: 'louvre', name: '卢浮宫', longitude: PARIS_LANDMARKS.louvre.longitude, latitude: PARIS_LANDMARKS.louvre.latitude, height: 96, triggerMeters: 760 },
+      { key: 'notreDame', name: '巴黎圣母院', longitude: PARIS_LANDMARKS.notreDame.longitude, latitude: PARIS_LANDMARKS.notreDame.latitude, height: 128, triggerMeters: 760 },
+      { key: 'arcDeTriomphe', name: '凯旋门', longitude: PARIS_LANDMARKS.arcDeTriomphe.longitude, latitude: PARIS_LANDMARKS.arcDeTriomphe.latitude, height: 132, triggerMeters: 760 },
+      { key: 'sacreCoeur', name: '圣心教堂', longitude: PARIS_LANDMARKS.sacreCoeur.longitude, latitude: PARIS_LANDMARKS.sacreCoeur.latitude, height: 124, triggerMeters: 760 }
+    ];
+    const params = new URLSearchParams(window.location.search);
+    const debug = params.has('debug');
+    const useSampleData = params.has('sample');
+    const useAllData = !useSampleData;
+    const useEntityBuildings = params.has('entity') || debug;
+    const BUILDINGS_URL = SAMPLE_BUILDINGS_URL;
+    const PARKS_URL = SAMPLE_PARKS_URL;
+    const ROADS_URL = SAMPLE_ROADS_URL;
+    const WATER_URL = SAMPLE_WATER_URL;
+
+    const baseMapLayer = new Cesium.ImageryLayer(new Cesium.OpenStreetMapImageryProvider({
+      url: 'https://a.tile.openstreetmap.org/'
+    }));
+    baseMapLayer.alpha = 0.9;
+    baseMapLayer.brightness = 0.94;
+    baseMapLayer.contrast = 0.84;
+    baseMapLayer.saturation = 0.58;
+    baseMapLayer.gamma = 1.08;
+
+    const viewer = new Cesium.Viewer('cesiumContainer', {
+      baseLayer: baseMapLayer,
+      terrainProvider: null,
+      animation: false,
+      timeline: false,
+      geocoder: false,
+      homeButton: false,
+      sceneModePicker: false,
+      baseLayerPicker: false,
+      navigationHelpButton: false
+    });
+
+    viewer.scene.globe.enableLighting = true;
+    viewer.scene.globe.depthTestAgainstTerrain = false;
+    viewer.scene.highDynamicRange = false;
+    viewer.scene.fxaa = true;
+    viewer.camera.percentageChanged = 0.08;
+
+    boot().catch(error => {
+      console.error('3D 地图加载失败:', error);
+    });
+
+    async function boot() {
+      if (useAllData) {
+        await bootTiledAllData();
+        return;
+      }
+
+      const bootStartedAt = performance.now();
+      const buildingsGeoJson = await fetchJson(BUILDINGS_URL);
+      const buildingBounds = geometryCollectionBounds(buildingsGeoJson);
+      const buildingCount = buildingsGeoJson.features.length;
+      const layerBounds = expandBounds(buildingBounds, LAYER_PAD_DEGREES);
+
+      const counts = {
+        parks: await renderParks(layerBounds),
+        water: await renderWater(layerBounds),
+        roads: await renderRoads(layerBounds)
+      };
+
+      await renderBuildings(buildingsGeoJson);
+
+      const boatMotion = renderSeineBoat();
+      focusCamera(boatMotion);
+      renderEiffelTower();
+      renderParisLandmarks();
+      const routeTileState = await startBoatRouteTileLoading({ ...counts, buildings: buildingCount });
+      startBoatFireworkEffects(boatMotion);
+      startBoatCameraFollow(boatMotion, routeTileState);
+      window.__viewerDataSourceCount = viewer.dataSources.length;
+      window.__layerCounts = { ...routeTileState.counts, tiles: routeTileState.loaded.size };
+      window.__loadMs = Math.round(performance.now() - bootStartedAt);
+      console.log(`3D 地图已加载：${buildingCount} 建筑, ${counts.parks} 绿地, ${counts.roads} 道路, ${counts.water} 水系，用时 ${window.__loadMs}ms。`);
+    }
+
+    async function bootTiledAllData() {
+      const bootStartedAt = performance.now();
+      const index = await fetchJson(FULL_TILES_INDEX_URL);
+      const tileState = {
+        index,
+        loaded: new Set(),
+        loading: new Set(),
+        counts: { buildings: 0, parks: 0, water: 0, roads: 0 },
+        lastLoadCenter: null,
+        timer: null,
+        routeTimer: null
+      };
+      window.__tileState = tileState;
+
+      const boatMotion = renderSeineBoat();
+      focusCamera(boatMotion);
+      renderEiffelTower();
+      renderParisLandmarks();
+      await loadBoatStartTiles(tileState);
+      await loadBoatRouteTiles(tileState);
+      continueBoatRouteLoading(tileState);
+      startBoatFireworkEffects(boatMotion);
+      startBoatCameraFollow(boatMotion, tileState);
+      viewer.camera.changed.addEventListener(() => {
+        clearTimeout(tileState.timer);
+        tileState.timer = setTimeout(() => loadVisibleTiles(tileState), 350);
+      });
+
+      window.__loadMs = Math.round(performance.now() - bootStartedAt);
+      console.log(`全量瓦片模式已启动，首批加载 ${tileState.loaded.size} 个瓦片，用时 ${window.__loadMs}ms。`);
+    }
+
+    async function loadVisibleTiles(tileState, force = false) {
+      const viewBounds = cameraLonLatBounds() || centerBounds(MODEL_CENTER.longitude, MODEL_CENTER.latitude, 0.018);
+      const viewCenter = boundsCenter(viewBounds);
+      if (!force && tileState.lastLoadCenter && centerDistance(tileState.lastLoadCenter, viewCenter) < TILE_RELOAD_DISTANCE) {
+        return;
+      }
+      tileState.lastLoadCenter = viewCenter;
+
+      const tiles = pickTiles(tileState.index.tiles, expandBounds(viewBounds, ALL_TILE_VIEW_PAD), MAX_ALL_TILES_PER_PASS)
+        .filter(tile => !tileState.loaded.has(tile.id) && !tileState.loading.has(tile.id));
+
+      if (!tiles.length) return;
+      await Promise.all(tiles.map(tile => loadTile(tileState, tile)));
+      window.__layerCounts = { ...tileState.counts, tiles: tileState.loaded.size };
+      console.log(`全量瓦片已加载: ${tileState.loaded.size}/${tileState.index.tiles.length}`, window.__layerCounts);
+    }
+
+    async function loadBoatStartTiles(tileState) {
+      const startBounds = boatStartBounds();
+      const tiles = pickTiles(tileState.index.tiles, startBounds, MAX_ALL_TILES_PER_PASS)
+        .filter(tile => !tileState.loaded.has(tile.id) && !tileState.loading.has(tile.id));
+
+      if (!tiles.length) return 0;
+      await Promise.all(tiles.map(tile => loadTile(tileState, tile)));
+      window.__layerCounts = { ...tileState.counts, tiles: tileState.loaded.size };
+      console.log(`船起点地图已加载: ${tileState.loaded.size}/${tileState.index.tiles.length}`, window.__layerCounts);
+      return tiles.length;
+    }
+
+    async function startBoatRouteTileLoading(initialCounts = { buildings: 0, parks: 0, water: 0, roads: 0 }) {
+      const index = await fetchJson(FULL_TILES_INDEX_URL);
+      const tileState = {
+        index,
+        loaded: new Set(),
+        loading: new Set(),
+        counts: { ...initialCounts },
+        lastLoadCenter: null,
+        timer: null,
+        routeTimer: null
+      };
+      window.__boatRouteTileState = tileState;
+      await loadBoatStartTiles(tileState);
+      await loadBoatRouteTiles(tileState);
+      continueBoatRouteLoading(tileState);
+      return tileState;
+    }
+
+    async function loadBoatRouteTiles(tileState) {
+      const availableTiles = tileState.index.tiles
+        .filter(tile => !tileState.loaded.has(tile.id) && !tileState.loading.has(tile.id));
+      const tiles = pickBoatRouteTiles(availableTiles, MAX_BOAT_ROUTE_TILES_PER_PASS);
+
+      if (!tiles.length) return 0;
+      await Promise.all(tiles.map(tile => loadTile(tileState, tile)));
+      window.__layerCounts = { ...tileState.counts, tiles: tileState.loaded.size };
+      console.log(`船路线瓦片已加载: ${tileState.loaded.size}/${tileState.index.tiles.length}`, window.__layerCounts);
+      return tiles.length;
+    }
+
+    function continueBoatRouteLoading(tileState) {
+      clearTimeout(tileState.routeTimer);
+      tileState.routeTimer = setTimeout(async () => {
+        const loadedCount = await loadBoatRouteTiles(tileState);
+        if (loadedCount > 0) continueBoatRouteLoading(tileState);
+      }, 420);
+    }
+
+    async function loadTile(tileState, tile) {
+      tileState.loading.add(tile.id);
+      try {
+        const [parks, water, roads, buildings] = await Promise.all([
+          fetchOptionalJson(tile.parksUrl),
+          fetchOptionalJson(tile.waterUrl),
+          fetchOptionalJson(tile.roadsUrl),
+          fetchOptionalJson(tile.buildingsUrl)
+        ]);
+
+        if (parks) tileState.counts.parks += await renderParksGeoJson(parks);
+        if (water) tileState.counts.water += renderWaterGeoJson(water);
+        if (roads) tileState.counts.roads += renderRoadsGeoJson(roads);
+        if (buildings) {
+          await renderBuildings(buildings);
+          tileState.counts.buildings += buildings.features.length;
+        }
+
+        tileState.loaded.add(tile.id);
+      } finally {
+        tileState.loading.delete(tile.id);
+      }
+    }
+
+    function focusCamera(motion) {
+      const topDown = params.has('topdown');
+      if (params.has('landmarks') && params.has('landmarkFocus')) {
+        viewer.camera.setView({
+          destination: Cesium.Cartesian3.fromDegrees(2.323, 48.870, 6500.0),
+          orientation: {
+            heading: Cesium.Math.toRadians(0.0),
+            pitch: Cesium.Math.toRadians(-90.0),
+            roll: 0.0
+          }
+        });
+        return;
+      }
+
+      const sample = motion ? sampleBoatMotion(motion, Cesium.JulianDate.now()) : {
+        lon: SEINE_BOAT.route[0][0],
+        lat: SEINE_BOAT.route[0][1]
+      };
+      focusBoatCamera(sample, topDown);
+    }
+
+    function focusBoatCamera(sample, topDown = params.has('topdown')) {
+      const target = Cesium.Cartesian3.fromDegrees(sample.lon, sample.lat, 0);
+      if (topDown) {
+        viewer.camera.lookAt(target, new Cesium.Cartesian3(0, 0, 2500));
+      } else {
+        viewer.camera.lookAt(
+          target,
+          new Cesium.HeadingPitchRange(
+            Cesium.Math.toRadians(28),
+            Cesium.Math.toRadians(-47),
+            1630
+          )
+        );
+      }
+      viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+    }
+
+    function startBoatCameraFollow(motion, tileState) {
+      if (params.has('landmarks') && params.has('landmarkFocus')) return;
+
+      const followButton = document.getElementById('boatFollowButton');
+      let lastTileLoadMs = 0;
+      let loadingVisibleTiles = false;
+      let isFollowingBoat = !params.has('freeCamera');
+      const updateFollowButton = () => {
+        if (!followButton) return;
+        followButton.textContent = isFollowingBoat ? 'Follow Boat On' : 'Follow Boat Off';
+        followButton.classList.toggle('is-active', isFollowingBoat);
+        followButton.setAttribute('aria-pressed', String(isFollowingBoat));
+      };
+      const stopFollowing = () => {
+        isFollowingBoat = false;
+        updateFollowButton();
+      };
+      updateFollowButton();
+      if (followButton) {
+        followButton.addEventListener('click', () => {
+          isFollowingBoat = !isFollowingBoat;
+          updateFollowButton();
+          if (isFollowingBoat) {
+            focusBoatCamera(sampleBoatMotion(motion, viewer.clock.currentTime));
+          }
+        });
+      }
+
+      const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+      handler.setInputAction(stopFollowing, Cesium.ScreenSpaceEventType.LEFT_DOWN);
+      handler.setInputAction(stopFollowing, Cesium.ScreenSpaceEventType.MIDDLE_DOWN);
+      handler.setInputAction(stopFollowing, Cesium.ScreenSpaceEventType.RIGHT_DOWN);
+      handler.setInputAction(stopFollowing, Cesium.ScreenSpaceEventType.WHEEL);
+      handler.setInputAction(stopFollowing, Cesium.ScreenSpaceEventType.PINCH_START);
+
+      viewer.clock.onTick.addEventListener(clock => {
+        const sample = sampleBoatMotion(motion, clock.currentTime);
+        if (isFollowingBoat) {
+          focusBoatCamera(sample);
+        }
+
+        if (!tileState || loadingVisibleTiles) return;
+        const nowMs = performance.now();
+        if (nowMs - lastTileLoadMs < BOAT_FOLLOW_TILE_LOAD_MS) return;
+
+        lastTileLoadMs = nowMs;
+        loadingVisibleTiles = true;
+        loadVisibleTiles(tileState)
+          .catch(error => console.warn('跟随船加载地图失败:', error))
+          .finally(() => {
+            loadingVisibleTiles = false;
+          });
+      });
+    }
+
+    async function renderBuildings(geojson) {
+      if (useEntityBuildings) {
+        await renderGeoJsonBuildings(geojson);
+      } else {
+        renderPrimitiveBuildings(geojson);
+      }
+    }
+
+    async function renderGeoJsonBuildings(geojson) {
+      const dataSource = await Cesium.GeoJsonDataSource.load(geojson, {
+        stroke: debug ? Cesium.Color.RED.withAlpha(0.9) : Cesium.Color.WHITE.withAlpha(0.72),
+        fill: Cesium.Color.WHITE.withAlpha(0.68),
+        strokeWidth: debug ? 2 : 1,
+        clampToGround: false
+      });
+
+      const now = Cesium.JulianDate.now();
+      for (const entity of dataSource.entities.values) {
+        if (!entity.polygon) continue;
+
+        const height = getNumericProperty(entity, 'height_m', now, 10);
+        const color = colorForHeight(height);
+        entity.polygon.perPositionHeight = false;
+        entity.polygon.height = 0.0;
+        entity.polygon.extrudedHeight = height;
+        entity.polygon.material = color;
+        entity.polygon.outline = true;
+        entity.polygon.outlineColor = debug ? Cesium.Color.RED : Cesium.Color.fromCssColorString('#5f574f').withAlpha(0.82);
+      }
+
+      await viewer.dataSources.add(dataSource);
+    }
+
+    function renderPrimitiveBuildings(geojson) {
+      const instances = [];
+
+      for (const feature of geojson.features || []) {
+        const height = Number(feature.properties && feature.properties.height_m) || 10;
+        const color = colorForHeight(height);
+        for (const rings of normalizePolygonGeometry(feature.geometry)) {
+          try {
+            instances.push(new Cesium.GeometryInstance({
+              geometry: new Cesium.PolygonGeometry({
+                polygonHierarchy: polygonHierarchyFromRings(rings),
+                height: 0,
+                extrudedHeight: height,
+                vertexFormat: Cesium.PerInstanceColorAppearance.VERTEX_FORMAT
+              }),
+              attributes: {
+                color: Cesium.ColorGeometryInstanceAttribute.fromColor(color)
+              }
+            }));
+          } catch (error) {
+            if (debug) console.warn('跳过无效建筑 polygon:', error);
+          }
+        }
+      }
+
+      const primitive = new Cesium.Primitive({
+        geometryInstances: instances,
+        appearance: new Cesium.PerInstanceColorAppearance({
+          translucent: false,
+          closed: true,
+          flat: false
+        }),
+        asynchronous: true
+      });
+      viewer.scene.primitives.add(primitive);
+    }
+
+    async function renderParks(bounds) {
+      const geojson = await loadLayerGeoJson(PARKS_URL, bounds, ['Polygon', 'MultiPolygon']);
+      return renderParksGeoJson(geojson);
+    }
+
+    async function renderParksGeoJson(geojson) {
+      const dataSource = await Cesium.GeoJsonDataSource.load(geojson, {
+        stroke: Cesium.Color.fromCssColorString('#5f8a63').withAlpha(0.65),
+        fill: Cesium.Color.fromCssColorString('#7fb482').withAlpha(0.32),
+        strokeWidth: 1,
+        clampToGround: true
+      });
+
+      for (const entity of dataSource.entities.values) {
+        if (!entity.polygon) continue;
+        entity.polygon.material = Cesium.Color.fromCssColorString('#7fb482').withAlpha(0.32);
+        entity.polygon.outline = true;
+        entity.polygon.outlineColor = Cesium.Color.fromCssColorString('#4f7452').withAlpha(0.58);
+      }
+
+      await viewer.dataSources.add(dataSource);
+      console.log(`绿地图层已加载: ${geojson.features.length}`);
+      return geojson.features.length;
+    }
+
+    async function renderWater(bounds) {
+      const geojson = await loadLayerGeoJson(WATER_URL, bounds, ['LineString', 'MultiLineString']);
+      return renderWaterGeoJson(geojson);
+    }
+
+    function renderWaterGeoJson(geojson) {
+      console.log(`水系数据已加载但不显示: ${geojson.features.length}`);
+      return geojson.features.length;
+    }
+
+    async function renderRoads(bounds) {
+      const geojson = await loadLayerGeoJson(ROADS_URL, bounds, ['LineString', 'MultiLineString'], {
+        limit: MAX_ROAD_FEATURES,
+        sortBy: roadFeaturePriority
+      });
+      return renderRoadsGeoJson(geojson);
+    }
+
+    function renderSeineBoat() {
+      const motion = createBoatMotion();
+      const scale = SEINE_BOAT.scale || 1;
+      viewer.clock.shouldAnimate = true;
+
+      viewer.entities.add({
+        name: 'Bateau sur la Seine - hull',
+        polygon: {
+          hierarchy: new Cesium.CallbackProperty(time => new Cesium.PolygonHierarchy([
+            boatPoint(motion, time, -58, -10.5, 0.4),
+            boatPoint(motion, time, 36, -12, 0.4),
+            boatPoint(motion, time, 60, 0, 0.4),
+            boatPoint(motion, time, 36, 12, 0.4),
+            boatPoint(motion, time, -58, 10.5, 0.4)
+          ]), false),
+          height: 0.4 * scale,
+          extrudedHeight: 7.8 * scale,
+          material: Cesium.Color.fromCssColorString('#1f4d6d').withAlpha(0.96),
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString('#eef7ff').withAlpha(0.9)
+        }
+      });
+
+      addBoatBox(motion, 'Bateau sur la Seine - deck', -4, 0, 8.4, 18, 76, 2.4, '#f0d28a');
+      addBoatBox(motion, 'Bateau sur la Seine - cabin', -27, 0, 14.6, 15, 24, 10, '#f6f1df');
+      addBoatBox(motion, 'Bateau sur la Seine - bridge', -17, 0, 21.5, 12, 12, 4.5, '#d8ebf7');
+      addBoatBox(motion, 'Bateau sur la Seine - bow deck', 31, 0, 10.1, 14, 24, 2.2, '#d9a84d');
+
+      viewer.entities.add({
+        name: 'Bateau sur la Seine - funnel',
+        position: new Cesium.CallbackProperty(time => boatPoint(motion, time, -42, 0, 23), false),
+        orientation: new Cesium.CallbackProperty(time => boatOrientation(motion, time), false),
+        cylinder: {
+          length: 14 * scale,
+          topRadius: 2.5 * scale,
+          bottomRadius: 3.2 * scale,
+          material: Cesium.Color.fromCssColorString('#b9472f'),
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString('#4b2b26')
+        }
+      });
+
+      addBoatWake(motion, -1);
+      addBoatWake(motion, 1);
+      addBoatSmoke(motion);
+
+      window.__seineBoat = {
+        moving: true,
+        routePointCount: motion.route.length,
+        routeLengthMeters: Math.round(motion.totalLength),
+        speedMetersPerSecond: SEINE_BOAT.speedMetersPerSecond,
+        scale,
+        direction: 'pont-aval-to-pont-national-return',
+        smokePuffCount: 9
+      };
+      return motion;
+    }
+
+    function createBoatMotion() {
+      const route = SEINE_BOAT.route.map(coord => ({ lon: coord[0], lat: coord[1] }));
+      const distances = [0];
+      for (let index = 1; index < route.length; index++) {
+        distances.push(distances[index - 1] + lonLatDistance(route[index - 1], route[index]));
+      }
+      return {
+        route,
+        distances,
+        totalLength: distances[distances.length - 1],
+        startTime: Cesium.JulianDate.now()
+      };
+    }
+
+    function addBoatBox(motion, name, forward, right, height, width, length, boxHeight, color) {
+      const scale = SEINE_BOAT.scale || 1;
+      viewer.entities.add({
+        name,
+        position: new Cesium.CallbackProperty(time => boatPoint(motion, time, forward, right, height), false),
+        orientation: new Cesium.CallbackProperty(time => boatOrientation(motion, time), false),
+        box: {
+          dimensions: new Cesium.Cartesian3(width * scale, length * scale, boxHeight * scale),
+          material: Cesium.Color.fromCssColorString(color).withAlpha(0.96),
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString('#2f3a42').withAlpha(0.75)
+        }
+      });
+    }
+
+    function addBoatWake(motion, side) {
+      const scale = SEINE_BOAT.scale || 1;
+      viewer.entities.add({
+        name: `Bateau sur la Seine - wake ${side}`,
+        polyline: {
+          positions: new Cesium.CallbackProperty(time => [
+            boatPoint(motion, time, -66, side * 8, 0.8),
+            boatPoint(motion, time, -98, side * 20, 0.8),
+            boatPoint(motion, time, -138, side * 32, 0.8)
+          ], false),
+          width: 3 * scale,
+          material: Cesium.Color.WHITE.withAlpha(0.58)
+        }
+      });
+    }
+
+    function addBoatSmoke(motion) {
+      const scale = SEINE_BOAT.scale || 1;
+      const puffCount = 9;
+      const smokeLifeSeconds = 5.5;
+      for (let index = 0; index < puffCount; index++) {
+        viewer.entities.add({
+          name: `Bateau sur la Seine - smoke ${index + 1}`,
+          position: new Cesium.CallbackProperty(time => {
+            const phase = smokePhase(motion, time, index, puffCount, smokeLifeSeconds);
+            const sideDrift = (index % 2 === 0 ? -1 : 1) * phase * 5;
+            return boatPoint(motion, time, -42 - phase * 22, sideDrift, 31 + phase * 38);
+          }, false),
+          ellipsoid: {
+            radii: new Cesium.CallbackProperty(time => {
+              const phase = smokePhase(motion, time, index, puffCount, smokeLifeSeconds);
+              const size = (4 + phase * 14) * scale;
+              return new Cesium.Cartesian3(size * 1.25, size, size * 0.82);
+            }, false),
+            material: new Cesium.ColorMaterialProperty(new Cesium.CallbackProperty(time => {
+              const phase = smokePhase(motion, time, index, puffCount, smokeLifeSeconds);
+              return Cesium.Color.fromCssColorString('#6f7378').withAlpha(Math.max(0, 0.62 * (1 - phase)));
+            }, false)),
+            outline: false
+          }
+        });
+      }
+    }
+
+    function smokePhase(motion, time, index, puffCount, lifeSeconds) {
+      const elapsed = Cesium.JulianDate.secondsDifference(time, motion.startTime);
+      return ((elapsed / lifeSeconds) + index / puffCount) % 1;
+    }
+
+    function boatPoint(motion, time, forward, right, height) {
+      const sample = sampleBoatMotion(motion, time);
+      const heading = sample.heading;
+      const scale = SEINE_BOAT.scale || 1;
+      const trackRight = right * scale + (SEINE_BOAT.routeOffsetMeters || 0);
+      const east = Math.sin(heading) * forward * scale + Math.cos(heading) * trackRight;
+      const north = Math.cos(heading) * forward * scale - Math.sin(heading) * trackRight;
+      const center = Cesium.Cartesian3.fromDegrees(sample.lon, sample.lat, 0);
+      const fixedFrame = Cesium.Transforms.eastNorthUpToFixedFrame(center);
+      return Cesium.Matrix4.multiplyByPoint(
+        fixedFrame,
+        new Cesium.Cartesian3(east, north, height * scale),
+        new Cesium.Cartesian3()
+      );
+    }
+
+    function boatOrientation(motion, time) {
+      const sample = sampleBoatMotion(motion, time);
+      const center = Cesium.Cartesian3.fromDegrees(sample.lon, sample.lat, 0);
+      return Cesium.Transforms.headingPitchRollQuaternion(
+        center,
+        new Cesium.HeadingPitchRoll(sample.heading, 0, 0)
+      );
+    }
+
+    function sampleBoatMotion(motion, time) {
+      const elapsed = Cesium.JulianDate.secondsDifference(time, motion.startTime);
+      const loopLength = motion.totalLength * 2;
+      let distance = (elapsed * SEINE_BOAT.speedMetersPerSecond) % loopLength;
+      let reversed = false;
+      if (distance > motion.totalLength) {
+        distance = loopLength - distance;
+        reversed = true;
+      }
+
+      for (let index = 1; index < motion.distances.length; index++) {
+        if (motion.distances[index] < distance) continue;
+
+        const start = motion.route[index - 1];
+        const end = motion.route[index];
+        const segmentLength = motion.distances[index] - motion.distances[index - 1];
+        const t = segmentLength > 0 ? (distance - motion.distances[index - 1]) / segmentLength : 0;
+        const lon = start.lon + (end.lon - start.lon) * t;
+        const lat = start.lat + (end.lat - start.lat) * t;
+        let heading = lonLatHeading(start, end);
+        if (reversed) heading += Math.PI;
+        return { lon, lat, heading };
+      }
+
+      const fallback = motion.route[0];
+      return { lon: fallback.lon, lat: fallback.lat, heading: lonLatHeading(motion.route[0], motion.route[1]) };
+    }
+
+    function lonLatHeading(start, end) {
+      const meanLat = Cesium.Math.toRadians((start.lat + end.lat) * 0.5);
+      const east = (end.lon - start.lon) * Math.cos(meanLat);
+      const north = end.lat - start.lat;
+      return Math.atan2(east, north);
+    }
+
+    function lonLatDistance(start, end) {
+      const meanLat = Cesium.Math.toRadians((start.lat + end.lat) * 0.5);
+      const metersPerDegree = 111320;
+      const east = (end.lon - start.lon) * Math.cos(meanLat) * metersPerDegree;
+      const north = (end.lat - start.lat) * metersPerDegree;
+      return Math.hypot(east, north);
+    }
+
+    const fireworkLastTimes = new Map();
+    const activeFireworks = [];
+
+    function startBoatFireworkEffects(motion) {
+      let lastFireworkCheckMs = 0;
+      window.__launchFireworks = key => {
+        const landmark = FIREWORK_LANDMARKS.find(item => item.key === key) || FIREWORK_LANDMARKS[0];
+        if (landmark) launchLandmarkFireworks(landmark, Cesium.JulianDate.now());
+      };
+      viewer.clock.onTick.addEventListener(clock => {
+        updateActiveFireworks(clock.currentTime);
+        const nowMs = performance.now();
+        if (nowMs - lastFireworkCheckMs < FIREWORK_CHECK_MS) return;
+        lastFireworkCheckMs = nowMs;
+        updateLandmarkFireworks(sampleBoatMotion(motion, clock.currentTime), clock.currentTime);
+      });
+    }
+
+    function updateLandmarkFireworks(boatSample, time) {
+      for (const landmark of FIREWORK_LANDMARKS) {
+        const distance = lonLatDistance(
+          { lon: boatSample.lon, lat: boatSample.lat },
+          { lon: landmark.longitude, lat: landmark.latitude }
+        );
+        if (distance > (landmark.triggerMeters || FIREWORK_TRIGGER_METERS)) continue;
+
+        const previous = fireworkLastTimes.get(landmark.key);
+        if (previous && Cesium.JulianDate.secondsDifference(time, previous) < FIREWORK_COOLDOWN_SECONDS) continue;
+
+        fireworkLastTimes.set(landmark.key, Cesium.JulianDate.clone(time));
+        launchLandmarkFireworks(landmark, time);
+      }
+    }
+
+    function launchLandmarkFireworks(landmark, startTime) {
+      const colors = [
+        Cesium.Color.fromCssColorString('#fff0a6'),
+        Cesium.Color.fromCssColorString('#ff6b6b'),
+        Cesium.Color.fromCssColorString('#7de3ff'),
+        Cesium.Color.fromCssColorString('#c7ff7e'),
+        Cesium.Color.fromCssColorString('#d9a7ff')
+      ];
+      const bursts = [
+        { east: 0, north: 0, height: landmark.height, radius: 190, rays: 18 },
+        { east: -58, north: 42, height: landmark.height - 28, radius: 132, rays: 12 },
+        { east: 64, north: -34, height: landmark.height - 34, radius: 124, rays: 12 }
+      ];
+      const collection = new Cesium.PolylineCollection();
+      const points = new Cesium.PointPrimitiveCollection();
+      const firework = {
+        startTime: Cesium.JulianDate.clone(startTime),
+        collection,
+        points,
+        rays: [],
+        sparks: []
+      };
+
+      for (const burst of bursts) {
+        for (let index = 0; index < burst.rays; index++) {
+          const angle = (Math.PI * 2 * index) / burst.rays;
+          const color = colors[index % colors.length];
+          firework.rays.push(addFireworkRay(collection, landmark, burst, angle, color));
+        }
+        firework.sparks.push(addFireworkSpark(points, landmark, burst, colors[0]));
+      }
+
+      viewer.scene.primitives.add(collection);
+      viewer.scene.primitives.add(points);
+      activeFireworks.push(firework);
+    }
+
+    function addFireworkRay(collection, landmark, burst, angle, color) {
+      const start = fireworkPoint(landmark, burst.east, burst.north, burst.height);
+      const polyline = collection.add({
+        positions: [
+          start,
+          start
+        ],
+        width: 5,
+        material: Cesium.Material.fromType('Color', {
+          color: color.withAlpha(0.92)
+        })
+      });
+      return { polyline, landmark, burst, angle, color };
+    }
+
+    function addFireworkSpark(points, landmark, burst, color) {
+      const point = points.add({
+        position: fireworkPoint(landmark, burst.east, burst.north, burst.height),
+        pixelSize: 22,
+        color: color.withAlpha(0.95),
+        outlineColor: Cesium.Color.WHITE.withAlpha(0.82),
+        outlineWidth: 1,
+        disableDepthTestDistance: Number.POSITIVE_INFINITY
+      });
+      return { point, landmark, burst, color };
+    }
+
+    function updateActiveFireworks(time) {
+      for (let index = activeFireworks.length - 1; index >= 0; index--) {
+        const firework = activeFireworks[index];
+        const phase = fireworkPhase(firework.startTime, time);
+        if (phase >= 1) {
+          viewer.scene.primitives.remove(firework.collection);
+          viewer.scene.primitives.remove(firework.points);
+          activeFireworks.splice(index, 1);
+          continue;
+        }
+
+        const eased = Math.sin(phase * Math.PI * 0.5);
+        const alpha = Math.max(0, 1 - phase);
+        const fall = phase * phase * 28;
+        for (const ray of firework.rays) {
+          const spread = ray.burst.radius * eased;
+          const endEast = ray.burst.east + Math.cos(ray.angle) * spread;
+          const endNorth = ray.burst.north + Math.sin(ray.angle) * spread;
+          const endHeight = ray.burst.height + Math.sin(ray.angle * 1.7) * spread * 0.18 - fall;
+          ray.polyline.positions = [
+            fireworkPoint(ray.landmark, ray.burst.east, ray.burst.north, ray.burst.height),
+            fireworkPoint(ray.landmark, endEast, endNorth, endHeight)
+          ];
+          ray.polyline.material.uniforms.color = ray.color.withAlpha(0.92 * alpha);
+        }
+
+        for (const spark of firework.sparks) {
+          spark.point.position = fireworkPoint(
+            spark.landmark,
+            spark.burst.east,
+            spark.burst.north,
+            spark.burst.height + phase * 42
+          );
+          spark.point.pixelSize = Math.max(0, 24 * alpha);
+          spark.point.color = spark.color.withAlpha(0.95 * alpha);
+        }
+      }
+    }
+
+    function fireworkPhase(startTime, time) {
+      return Math.min(1, Math.max(0, Cesium.JulianDate.secondsDifference(time, startTime) / FIREWORK_LIFE_SECONDS));
+    }
+
+    function fireworkPoint(landmark, east, north, height) {
+      const center = Cesium.Cartesian3.fromDegrees(landmark.longitude, landmark.latitude, 0);
+      const fixedFrame = Cesium.Transforms.eastNorthUpToFixedFrame(center);
+      return Cesium.Matrix4.multiplyByPoint(
+        fixedFrame,
+        new Cesium.Cartesian3(east, north, height),
+        new Cesium.Cartesian3()
+      );
+    }
+
+    function renderEiffelTower() {
+      const iron = Cesium.Color.fromCssColorString('#8b6848').withAlpha(0.94);
+      const deepIron = Cesium.Color.fromCssColorString('#4f3426').withAlpha(0.88);
+      const warmIron = Cesium.Color.fromCssColorString('#c28b52').withAlpha(0.92);
+      const light = Cesium.Color.fromCssColorString('#fff0b8').withAlpha(0.86);
+      const levels = [
+        { z: 0, half: 62 },
+        { z: 26, half: 53 },
+        { z: 58, half: 40 },
+        { z: 90, half: 31 },
+        { z: 116, half: 24 },
+        { z: 178, half: 16 },
+        { z: 236, half: 11 },
+        { z: 276, half: 7 },
+        { z: EIFFEL_TOWER.heightMeters, half: 0 }
+      ];
+
+      for (const corner of towerCorners(1)) {
+        addTowerLine(
+          `埃菲尔铁塔 - main leg ${corner.x}:${corner.y}`,
+          levels.map(level => [corner.x * level.half, corner.y * level.half, level.z]),
+          4,
+          iron
+        );
+      }
+
+      addTowerPlatform(58, 86, 6, warmIron);
+      addTowerPlatform(116, 56, 5, warmIron);
+      addTowerPlatform(276, 26, 4, warmIron);
+      addTowerPlatform(306, 14, 3, light);
+      addTowerBaseArches(warmIron);
+      addTowerSpire();
+      addTowerBracing(levels, deepIron);
+      addTowerVerticalRibs(levels, iron);
+      addTowerSparkles(light);
+      addEiffelTowerBeacon();
+
+      window.__eiffelTower = {
+        longitude: EIFFEL_TOWER.longitude,
+        latitude: EIFFEL_TOWER.latitude,
+        heightMeters: EIFFEL_TOWER.heightMeters
+      };
+    }
+
+    function addEiffelTowerBeacon() {
+      viewer.entities.add({
+        name: '埃菲尔铁塔 - highlight ring',
+        position: towerPoint(0, 0, 1.2),
+        ellipse: {
+          semiMajorAxis: 92,
+          semiMinorAxis: 92,
+          material: Cesium.Color.fromCssColorString('#ffd66b').withAlpha(0.3),
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString('#fff3b8').withAlpha(0.95),
+          height: 1.2
+        }
+      });
+
+      viewer.entities.add({
+        name: '埃菲尔铁塔 - inner highlight ring',
+        position: towerPoint(0, 0, 1.4),
+        ellipse: {
+          semiMajorAxis: 54,
+          semiMinorAxis: 54,
+          material: Cesium.Color.fromCssColorString('#fff2a8').withAlpha(0.18),
+          outline: true,
+          outlineColor: Cesium.Color.WHITE.withAlpha(0.82),
+          height: 1.4
+        }
+      });
+
+      viewer.entities.add({
+        name: '埃菲尔铁塔 - vertical marker',
+        polyline: {
+          positions: [towerPoint(0, 0, 2), towerPoint(0, 0, 384)],
+          width: 4,
+          material: Cesium.Color.fromCssColorString('#fff0a6').withAlpha(0.96),
+          depthFailMaterial: Cesium.Color.fromCssColorString('#fff0a6').withAlpha(0.78)
+        }
+      });
+
+      viewer.entities.add({
+        name: '埃菲尔铁塔 - beacon point',
+        position: towerPoint(0, 0, 388),
+        point: {
+          pixelSize: 18,
+          color: Cesium.Color.fromCssColorString('#ffe38a').withAlpha(0.96),
+          outlineColor: Cesium.Color.fromCssColorString('#5e5146'),
+          outlineWidth: 1,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 12000)
+        }
+      });
+
+      viewer.entities.add({
+        name: '埃菲尔铁塔 - label',
+        position: towerPoint(0, 0, 402),
+        label: {
+          text: '埃菲尔铁塔',
+          fillColor: Cesium.Color.fromCssColorString('#fff0b8'),
+          outlineColor: Cesium.Color.BLACK.withAlpha(0.68),
+          outlineWidth: 2,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          font: '20px sans-serif',
+          showBackground: true,
+          backgroundColor: Cesium.Color.BLACK.withAlpha(0.48),
+          backgroundPadding: new Cesium.Cartesian2(8, 5),
+          pixelOffset: new Cesium.Cartesian2(0, -14),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 12000)
+        }
+      });
+    }
+
+    function addTowerBracing(levels, color) {
+      for (let index = 0; index < levels.length - 1; index++) {
+        const lower = levels[index];
+        const upper = levels[index + 1];
+        if (upper.z - lower.z > 80) continue;
+        addTowerSideBraces('north', lower, upper, color);
+        addTowerSideBraces('south', lower, upper, color);
+        addTowerSideBraces('east', lower, upper, color);
+        addTowerSideBraces('west', lower, upper, color);
+      }
+    }
+
+    function addTowerSideBraces(side, lower, upper, color) {
+      const fixed = side === 'north' || side === 'south';
+      const sign = side === 'north' || side === 'east' ? 1 : -1;
+      const lowerA = fixed ? [-lower.half, sign * lower.half, lower.z] : [sign * lower.half, -lower.half, lower.z];
+      const lowerB = fixed ? [lower.half, sign * lower.half, lower.z] : [sign * lower.half, lower.half, lower.z];
+      const upperA = fixed ? [-upper.half, sign * upper.half, upper.z] : [sign * upper.half, -upper.half, upper.z];
+      const upperB = fixed ? [upper.half, sign * upper.half, upper.z] : [sign * upper.half, upper.half, upper.z];
+
+      addTowerLine(`埃菲尔铁塔 - brace ${side} a ${lower.z}`, [lowerA, upperB], 1.4, color.withAlpha(0.54));
+      addTowerLine(`埃菲尔铁塔 - brace ${side} b ${lower.z}`, [lowerB, upperA], 1.4, color.withAlpha(0.54));
+      addTowerLine(`埃菲尔铁塔 - rail ${side} ${upper.z}`, [upperA, upperB], 1.6, color.withAlpha(0.68));
+    }
+
+    function addTowerVerticalRibs(levels, color) {
+      for (const side of ['north', 'south', 'east', 'west']) {
+        for (const ratio of [-0.45, 0, 0.45]) {
+          const points = levels.slice(1, -1).map(level => {
+            if (side === 'north') return [ratio * level.half, level.half, level.z];
+            if (side === 'south') return [ratio * level.half, -level.half, level.z];
+            if (side === 'east') return [level.half, ratio * level.half, level.z];
+            return [-level.half, ratio * level.half, level.z];
+          });
+          addTowerLine(`埃菲尔铁塔 - rib ${side} ${ratio}`, points, 1.2, color.withAlpha(0.42));
+        }
+      }
+    }
+
+    function addTowerPlatform(height, size, thickness, color) {
+      viewer.entities.add({
+        name: `埃菲尔铁塔 - platform ${height}`,
+        position: towerPoint(0, 0, height),
+        box: {
+          dimensions: new Cesium.Cartesian3(size, size, Math.max(1.5, thickness * 0.38)),
+          material: color.withAlpha(0.32),
+          outline: true,
+          outlineColor: color.withAlpha(0.92)
+        }
+      });
+
+      const half = size * 0.5;
+      const z = height + thickness * 0.5;
+      addTowerLine(`埃菲尔铁塔 - platform north ${height}`, [[-half, half, z], [half, half, z]], 3, color);
+      addTowerLine(`埃菲尔铁塔 - platform south ${height}`, [[-half, -half, z], [half, -half, z]], 3, color);
+      addTowerLine(`埃菲尔铁塔 - platform east ${height}`, [[half, -half, z], [half, half, z]], 3, color);
+      addTowerLine(`埃菲尔铁塔 - platform west ${height}`, [[-half, -half, z], [-half, half, z]], 3, color);
+      addTowerLine(`埃菲尔铁塔 - platform cross a ${height}`, [[-half, -half, z], [half, half, z]], 1.2, color.withAlpha(0.55));
+      addTowerLine(`埃菲尔铁塔 - platform cross b ${height}`, [[-half, half, z], [half, -half, z]], 1.2, color.withAlpha(0.55));
+    }
+
+    function addTowerSpire() {
+      viewer.entities.add({
+        name: '埃菲尔铁塔 - spire',
+        position: towerPoint(0, 0, 300),
+        cylinder: {
+          length: 44,
+          topRadius: 1.4,
+          bottomRadius: 5.5,
+          material: Cesium.Color.fromCssColorString('#9c7048').withAlpha(0.72),
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString('#f4d48a').withAlpha(0.8)
+        }
+      });
+
+      viewer.entities.add({
+        name: '埃菲尔铁塔 - antenna',
+        polyline: {
+          positions: [towerPoint(0, 0, 320), towerPoint(0, 0, 352)],
+          width: 3,
+          material: Cesium.Color.fromCssColorString('#f6d982').withAlpha(0.95)
+        }
+      });
+    }
+
+    function addTowerBaseArches(color) {
+      addTowerArch('north', color);
+      addTowerArch('south', color);
+      addTowerArch('east', color);
+      addTowerArch('west', color);
+    }
+
+    function addTowerArch(side, color) {
+      const points = [];
+      const fixed = side === 'north' || side === 'south';
+      const sign = side === 'north' || side === 'east' ? 1 : -1;
+      for (let step = 0; step <= 14; step++) {
+        const t = step / 14;
+        const span = -44 + t * 88;
+        const archHeight = Math.sin(t * Math.PI) * 32 + 10;
+        if (fixed) {
+          points.push([span, sign * 50, archHeight]);
+        } else {
+          points.push([sign * 50, span, archHeight]);
+        }
+      }
+      addTowerLine(`埃菲尔铁塔 - base arch ${side}`, points, 3, color.withAlpha(0.9));
+    }
+
+    function addTowerSparkles(color) {
+      for (const point of [
+        [0, 0, 338],
+        [20, 20, 128],
+        [-24, 16, 84],
+        [14, -28, 186],
+        [-9, -9, 286]
+      ]) {
+        viewer.entities.add({
+          name: '埃菲尔铁塔 - light',
+          position: towerPoint(point[0], point[1], point[2]),
+          point: {
+            pixelSize: 7,
+            color,
+            outlineColor: Cesium.Color.fromCssColorString('#6b4a33'),
+            outlineWidth: 1,
+            distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 6500)
+          }
+        });
+      }
+    }
+
+    function addTowerLine(name, offsets, width, color) {
+      viewer.entities.add({
+        name,
+        polyline: {
+          positions: offsets.map(offset => towerPoint(offset[0], offset[1], offset[2])),
+          width,
+          material: color
+        }
+      });
+    }
+
+    function towerCorners(scale) {
+      return [
+        { x: -scale, y: -scale },
+        { x: scale, y: -scale },
+        { x: scale, y: scale },
+        { x: -scale, y: scale }
+      ];
+    }
+
+    function towerPoint(east, north, height) {
+      const center = Cesium.Cartesian3.fromDegrees(EIFFEL_TOWER.longitude, EIFFEL_TOWER.latitude, 0);
+      const fixedFrame = Cesium.Transforms.eastNorthUpToFixedFrame(center);
+      return Cesium.Matrix4.multiplyByPoint(
+        fixedFrame,
+        new Cesium.Cartesian3(east, north, height),
+        new Cesium.Cartesian3()
+      );
+    }
+
+    function renderParisLandmarks() {
+      renderArcDeTriomphe();
+      renderNotreDame();
+      renderLouvre();
+      renderSacreCoeur();
+      renderInvalides();
+      window.__parisLandmarks = ['凯旋门', '巴黎圣母院', '卢浮宫', '圣心教堂', '荣军院'];
+    }
+
+    function renderArcDeTriomphe() {
+      const landmark = PARIS_LANDMARKS.arcDeTriomphe;
+      const stone = Cesium.Color.fromCssColorString('#fff1cc').withAlpha(0.98);
+      const shadow = Cesium.Color.fromCssColorString('#6b5946').withAlpha(0.9);
+      addLandmarkBox(landmark, '凯旋门 - left pier', 0, -17, 25, 13, 18, 50, stone);
+      addLandmarkBox(landmark, '凯旋门 - right pier', 0, 17, 25, 13, 18, 50, stone);
+      addLandmarkBox(landmark, '凯旋门 - entablature', 0, 0, 54, 46, 20, 12, stone);
+      addLandmarkBox(landmark, '凯旋门 - attic', 0, 0, 65, 52, 22, 10, stone.withAlpha(0.86));
+      addLandmarkBox(landmark, '凯旋门 - inner shadow', 1, 0, 27, 20, 22, 36, shadow.withAlpha(0.28));
+      addLandmarkArch(landmark, '凯旋门 - arch front', 12, 0, 24, 23, 5, Cesium.Color.fromCssColorString('#ffffff').withAlpha(0.98));
+      addLandmarkArch(landmark, '凯旋门 - arch back', -12, 0, 24, 23, 4, Cesium.Color.fromCssColorString('#ffffff').withAlpha(0.82));
+      addLandmarkLine(landmark, '凯旋门 - cornice front', [[11, -28, 60], [11, 28, 60]], 5, Cesium.Color.fromCssColorString('#ffe38a').withAlpha(0.95));
+      addLandmarkLine(landmark, '凯旋门 - cornice back', [[-11, -28, 60], [-11, 28, 60]], 4, Cesium.Color.fromCssColorString('#ffe38a').withAlpha(0.85));
+      addLandmarkLine(landmark, '凯旋门 - visibility ray north', [[0, -70, 8], [0, 0, 132], [0, 70, 8]], 3, Cesium.Color.fromCssColorString('#fff0a6').withAlpha(0.92));
+      addLandmarkLine(landmark, '凯旋门 - visibility ray east', [[-70, 0, 8], [0, 0, 132], [70, 0, 8]], 3, Cesium.Color.fromCssColorString('#fff0a6').withAlpha(0.92));
+      addLandmarkBeacon(landmark, '凯旋门', 98, 66);
+      addLandmarkPoint(landmark, '凯旋门 - high beacon', 0, 0, 154, 22, Cesium.Color.fromCssColorString('#fff18a').withAlpha(0.98));
+      addLandmarkLabel(landmark, '凯旋门', 122);
+    }
+
+    function renderNotreDame() {
+      const landmark = PARIS_LANDMARKS.notreDame;
+      const stone = Cesium.Color.fromCssColorString('#c8b99f').withAlpha(0.95);
+      const roof = Cesium.Color.fromCssColorString('#5f6d68').withAlpha(0.95);
+      const glow = Cesium.Color.fromCssColorString('#f5dfaa').withAlpha(0.8);
+      addLandmarkBox(landmark, '巴黎圣母院 - nave', 0, 0, 16, 30, 86, 32, stone);
+      addLandmarkBox(landmark, '巴黎圣母院 - transept', 6, 0, 18, 62, 22, 36, stone.withAlpha(0.9));
+      addLandmarkBox(landmark, '巴黎圣母院 - roof', 0, 0, 36, 24, 90, 9, roof);
+      addLandmarkBox(landmark, '巴黎圣母院 - left tower', -42, -14, 32, 17, 17, 64, stone);
+      addLandmarkBox(landmark, '巴黎圣母院 - right tower', -42, 14, 32, 17, 17, 64, stone);
+      addLandmarkBox(landmark, '巴黎圣母院 - facade bridge', -42, 0, 54, 38, 10, 10, stone.withAlpha(0.9));
+      addLandmarkLine(landmark, '巴黎圣母院 - roof ridge', [[-45, 0, 45], [46, 0, 45]], 3, glow);
+      addLandmarkLine(landmark, '巴黎圣母院 - spire', [[12, 0, 40], [12, 0, 96]], 4, Cesium.Color.fromCssColorString('#6b513c').withAlpha(0.9));
+      addLandmarkPoint(landmark, '巴黎圣母院 - rose window', -52, 0, 36, 10, glow);
+      addLandmarkBeacon(landmark, '巴黎圣母院', 108, 58);
+      addLandmarkLabel(landmark, '巴黎圣母院', 108);
+    }
+
+    function renderLouvre() {
+      const landmark = PARIS_LANDMARKS.louvre;
+      const palace = Cesium.Color.fromCssColorString('#d6c09a').withAlpha(0.92);
+      const roof = Cesium.Color.fromCssColorString('#5b6470').withAlpha(0.92);
+      const glass = Cesium.Color.fromCssColorString('#9ed6e8').withAlpha(0.46);
+      addLandmarkBox(landmark, '卢浮宫 - north wing', 0, -58, 18, 20, 148, 36, palace);
+      addLandmarkBox(landmark, '卢浮宫 - south wing', 0, 58, 18, 20, 148, 36, palace);
+      addLandmarkBox(landmark, '卢浮宫 - west wing', -62, 0, 18, 116, 20, 36, palace);
+      addLandmarkBox(landmark, '卢浮宫 - east wing', 62, 0, 18, 116, 20, 36, palace.withAlpha(0.82));
+      addLandmarkBox(landmark, '卢浮宫 - north roof', 0, -58, 39, 22, 150, 8, roof);
+      addLandmarkBox(landmark, '卢浮宫 - south roof', 0, 58, 39, 22, 150, 8, roof);
+      addLandmarkBox(landmark, '卢浮宫 - west roof', -62, 0, 39, 118, 22, 8, roof);
+      addLandmarkPyramid(landmark, '卢浮宫 - glass pyramid', 0, 0, 24, 44, glass);
+      addLandmarkLine(landmark, '卢浮宫 - courtyard axis', [[-72, 0, 4], [72, 0, 4]], 2, Cesium.Color.fromCssColorString('#f1dca8').withAlpha(0.72));
+      addLandmarkBeacon(landmark, '卢浮宫', 74, 78);
+      addLandmarkLabel(landmark, '卢浮宫', 70);
+    }
+
+    function renderSacreCoeur() {
+      const landmark = PARIS_LANDMARKS.sacreCoeur;
+      const whiteStone = Cesium.Color.fromCssColorString('#f4efe3').withAlpha(0.96);
+      const dome = Cesium.Color.fromCssColorString('#e8dfcf').withAlpha(0.92);
+      const shadow = Cesium.Color.fromCssColorString('#bcae98').withAlpha(0.9);
+      addLandmarkBox(landmark, '圣心教堂 - nave', 0, 0, 14, 38, 72, 28, whiteStone);
+      addLandmarkBox(landmark, '圣心教堂 - transept', 0, 0, 18, 76, 28, 36, whiteStone.withAlpha(0.88));
+      addLandmarkDome(landmark, '圣心教堂 - central dome', 0, 0, 48, 30, dome);
+      addLandmarkDome(landmark, '圣心教堂 - front dome', -34, 0, 34, 17, dome.withAlpha(0.88));
+      addLandmarkDome(landmark, '圣心教堂 - left dome', 0, -34, 34, 15, dome.withAlpha(0.86));
+      addLandmarkDome(landmark, '圣心教堂 - right dome', 0, 34, 34, 15, dome.withAlpha(0.86));
+      addLandmarkCylinder(landmark, '圣心教堂 - bell tower', 44, 28, 42, 10, 64, whiteStone);
+      addLandmarkLine(landmark, '圣心教堂 - cross', [[44, 28, 74], [44, 28, 88]], 3, Cesium.Color.fromCssColorString('#d6b35d').withAlpha(0.95));
+      addLandmarkLine(landmark, '圣心教堂 - front steps', [[-54, -28, 3], [-54, 28, 3]], 4, shadow);
+      addLandmarkBeacon(landmark, '圣心教堂', 98, 58);
+      addLandmarkLabel(landmark, '圣心教堂', 94);
+    }
+
+    function renderInvalides() {
+      const landmark = PARIS_LANDMARKS.invalides;
+      const stone = Cesium.Color.fromCssColorString('#d8c6a2').withAlpha(0.94);
+      const paleStone = Cesium.Color.fromCssColorString('#efe3c6').withAlpha(0.92);
+      const roof = Cesium.Color.fromCssColorString('#5f6f72').withAlpha(0.9);
+      const gold = Cesium.Color.fromCssColorString('#f4c84f').withAlpha(0.96);
+      const deepGold = Cesium.Color.fromCssColorString('#a87622').withAlpha(0.9);
+
+      addLandmarkBox(landmark, '荣军院 - main court north', 0, -46, 15, 94, 18, 30, stone);
+      addLandmarkBox(landmark, '荣军院 - main court south', 0, 46, 15, 94, 18, 30, stone);
+      addLandmarkBox(landmark, '荣军院 - west wing', -42, 0, 15, 18, 88, 30, stone.withAlpha(0.88));
+      addLandmarkBox(landmark, '荣军院 - east wing', 42, 0, 15, 18, 88, 30, stone.withAlpha(0.88));
+      addLandmarkBox(landmark, '荣军院 - chapel nave', 84, 0, 18, 58, 24, 36, paleStone);
+      addLandmarkBox(landmark, '荣军院 - chapel transept', 84, 0, 22, 26, 58, 44, paleStone.withAlpha(0.9));
+      addLandmarkBox(landmark, '荣军院 - court roof north', 0, -46, 32, 96, 20, 7, roof);
+      addLandmarkBox(landmark, '荣军院 - court roof south', 0, 46, 32, 96, 20, 7, roof);
+      addLandmarkBox(landmark, '荣军院 - west roof', -42, 0, 32, 20, 90, 7, roof);
+      addLandmarkBox(landmark, '荣军院 - east roof', 42, 0, 32, 20, 90, 7, roof);
+      addLandmarkCylinder(landmark, '荣军院 - drum', 98, 0, 44, 18, 24, paleStone);
+      addLandmarkDome(landmark, '荣军院 - golden dome', 98, 0, 66, 26, gold);
+      addLandmarkCylinder(landmark, '荣军院 - lantern', 98, 0, 86, 7, 20, gold);
+      addLandmarkLine(landmark, '荣军院 - dome spire', [[98, 0, 96], [98, 0, 126]], 4, deepGold);
+      addLandmarkLine(landmark, '荣军院 - cross', [[98, -8, 119], [98, 8, 119]], 3, gold);
+      addLandmarkLine(landmark, '荣军院 - courtyard axis', [[-56, 0, 4], [112, 0, 4]], 3, Cesium.Color.fromCssColorString('#fff0b8').withAlpha(0.75));
+      addLandmarkBeacon(landmark, '荣军院', 116, 62);
+      addLandmarkLabel(landmark, '荣军院', 118);
+    }
+
+    function addLandmarkBeacon(landmark, text, height, radius) {
+      viewer.entities.add({
+        name: `${text} - highlight ring`,
+        position: landmarkPoint(landmark, 0, 0, 1.2),
+        ellipse: {
+          semiMajorAxis: radius,
+          semiMinorAxis: radius,
+          material: Cesium.Color.fromCssColorString('#ffd66b').withAlpha(0.32),
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString('#fff3b8').withAlpha(0.95),
+          height: 1.2
+        }
+      });
+
+      viewer.entities.add({
+        name: `${text} - inner highlight ring`,
+        position: landmarkPoint(landmark, 0, 0, 1.4),
+        ellipse: {
+          semiMajorAxis: radius * 0.58,
+          semiMinorAxis: radius * 0.58,
+          material: Cesium.Color.fromCssColorString('#fff2a8').withAlpha(0.18),
+          outline: true,
+          outlineColor: Cesium.Color.WHITE.withAlpha(0.82),
+          height: 1.4
+        }
+      });
+
+      viewer.entities.add({
+        name: `${text} - vertical marker`,
+        polyline: {
+          positions: [landmarkPoint(landmark, 0, 0, 2), landmarkPoint(landmark, 0, 0, height + 26)],
+          width: 4,
+          material: Cesium.Color.fromCssColorString('#fff0a6').withAlpha(0.96),
+          depthFailMaterial: Cesium.Color.fromCssColorString('#fff0a6').withAlpha(0.78)
+        }
+      });
+
+      addLandmarkPoint(
+        landmark,
+        `${text} - beacon point`,
+        0,
+        0,
+        height + 28,
+        16,
+        Cesium.Color.fromCssColorString('#ffe38a').withAlpha(0.96)
+      );
+    }
+
+    function addLandmarkBox(landmark, name, forward, right, height, width, length, boxHeight, color) {
+      const scale = landmark.scale || 1;
+      viewer.entities.add({
+        name,
+        position: landmarkPoint(landmark, forward, right, height),
+        orientation: landmarkOrientation(landmark),
+        box: {
+          dimensions: new Cesium.Cartesian3(width * scale, length * scale, boxHeight * scale),
+          material: color,
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString('#3f342d').withAlpha(0.55)
+        }
+      });
+    }
+
+    function addLandmarkCylinder(landmark, name, forward, right, height, radius, length, color) {
+      const scale = landmark.scale || 1;
+      viewer.entities.add({
+        name,
+        position: landmarkPoint(landmark, forward, right, height),
+        cylinder: {
+          length: length * scale,
+          topRadius: radius * 0.78 * scale,
+          bottomRadius: radius * scale,
+          material: color,
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString('#7b6a5b').withAlpha(0.75)
+        }
+      });
+    }
+
+    function addLandmarkDome(landmark, name, forward, right, height, radius, color) {
+      const scale = landmark.scale || 1;
+      viewer.entities.add({
+        name,
+        position: landmarkPoint(landmark, forward, right, height),
+        ellipsoid: {
+          radii: new Cesium.Cartesian3(radius * scale, radius * scale, radius * 0.72 * scale),
+          material: color,
+          outline: true,
+          outlineColor: Cesium.Color.fromCssColorString('#c7bca9').withAlpha(0.72)
+        }
+      });
+    }
+
+    function addLandmarkPyramid(landmark, name, forward, right, height, base, color) {
+      const scale = landmark.scale || 1;
+      const half = base * 0.5;
+      const apex = landmarkPoint(landmark, forward, right, height + base * 0.45);
+      const corners = [
+        landmarkPoint(landmark, forward - half, right - half, height),
+        landmarkPoint(landmark, forward + half, right - half, height),
+        landmarkPoint(landmark, forward + half, right + half, height),
+        landmarkPoint(landmark, forward - half, right + half, height)
+      ];
+      viewer.entities.add({
+        name,
+        polygon: {
+          hierarchy: new Cesium.PolygonHierarchy([corners[0], corners[1], apex, corners[2], corners[3], apex]),
+          material: color,
+          outline: true,
+          outlineColor: Cesium.Color.WHITE.withAlpha(0.74)
+        }
+      });
+      for (const corner of corners) {
+        viewer.entities.add({
+          name: `${name} edge`,
+          polyline: {
+            positions: [corner, apex],
+            width: 2,
+            material: Cesium.Color.WHITE.withAlpha(0.72)
+          }
+        });
+      }
+    }
+
+    function addLandmarkArch(landmark, name, forward, right, width, height, lineWidth, color) {
+      const points = [];
+      for (let step = 0; step <= 18; step++) {
+        const t = step / 18;
+        const side = -width + t * width * 2;
+        const z = 12 + Math.sin(t * Math.PI) * height;
+        points.push([forward, right + side, z]);
+      }
+      addLandmarkLine(landmark, name, points, lineWidth, color);
+    }
+
+    function addLandmarkLine(landmark, name, offsets, width, color) {
+      viewer.entities.add({
+        name,
+        polyline: {
+          positions: offsets.map(offset => landmarkPoint(landmark, offset[0], offset[1], offset[2])),
+          width: width * Math.sqrt(landmark.scale || 1),
+          material: color
+        }
+      });
+    }
+
+    function addLandmarkPoint(landmark, name, forward, right, height, size, color) {
+      viewer.entities.add({
+        name,
+        position: landmarkPoint(landmark, forward, right, height),
+        point: {
+          pixelSize: size,
+          color,
+          outlineColor: Cesium.Color.fromCssColorString('#5e5146'),
+          outlineWidth: 1,
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 7000)
+        }
+      });
+    }
+
+    function addLandmarkLabel(landmark, text, height) {
+      viewer.entities.add({
+        name: `${text} - label`,
+        position: landmarkPoint(landmark, 0, 0, height),
+        label: {
+          text,
+          fillColor: Cesium.Color.fromCssColorString('#fff0b8'),
+          outlineColor: Cesium.Color.BLACK.withAlpha(0.68),
+          outlineWidth: 2,
+          style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+          font: '20px sans-serif',
+          showBackground: true,
+          backgroundColor: Cesium.Color.BLACK.withAlpha(0.48),
+          backgroundPadding: new Cesium.Cartesian2(8, 5),
+          pixelOffset: new Cesium.Cartesian2(0, -14),
+          disableDepthTestDistance: Number.POSITIVE_INFINITY,
+          distanceDisplayCondition: new Cesium.DistanceDisplayCondition(0, 12000)
+        }
+      });
+    }
+
+    function landmarkPoint(landmark, forward, right, height) {
+      const scale = landmark.scale || 1;
+      const heading = Cesium.Math.toRadians(landmark.headingDegrees || 0);
+      const east = Math.sin(heading) * forward * scale + Math.cos(heading) * right * scale;
+      const north = Math.cos(heading) * forward * scale - Math.sin(heading) * right * scale;
+      const center = Cesium.Cartesian3.fromDegrees(landmark.longitude, landmark.latitude, 0);
+      const fixedFrame = Cesium.Transforms.eastNorthUpToFixedFrame(center);
+      return Cesium.Matrix4.multiplyByPoint(
+        fixedFrame,
+        new Cesium.Cartesian3(east, north, height * scale),
+        new Cesium.Cartesian3()
+      );
+    }
+
+    function landmarkOrientation(landmark) {
+      const center = Cesium.Cartesian3.fromDegrees(landmark.longitude, landmark.latitude, 0);
+      return Cesium.Transforms.headingPitchRollQuaternion(
+        center,
+        new Cesium.HeadingPitchRoll(Cesium.Math.toRadians(landmark.headingDegrees || 0), 0, 0)
+      );
+    }
+
+    function renderRoadsGeoJson(geojson) {
+      const collection = new Cesium.PolylineCollection();
+      for (const feature of geojson.features) {
+        const highway = getFeatureTags(feature).highway || '';
+        addFeaturePolylines(collection, feature, roadColor(highway), roadWidth(highway));
+      }
+      viewer.scene.primitives.add(collection);
+      console.log(`道路图层已加载: ${geojson.features.length}`);
+      return geojson.features.length;
+    }
+
+    async function fetchJson(url) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`${url} ${response.status}`);
+      return response.json();
+    }
+
+    async function fetchOptionalJson(url) {
+      if (!url) return null;
+      return fetchJson(url);
+    }
+
+    async function loadLayerGeoJson(url, bounds, geometryTypes, options = {}) {
+      const source = await fetchJson(url);
+      let features = source.features || [];
+      features = features.filter(feature => feature.geometry && geometryTypes.includes(feature.geometry.type));
+      if (options.sortBy) features = features.sort((a, b) => options.sortBy(a) - options.sortBy(b));
+      if (options.limit) features = features.slice(0, options.limit);
+      return {
+        type: 'FeatureCollection',
+        features
+      };
+    }
+
+    function addFeaturePolylines(collection, feature, color, width) {
+      for (const line of normalizeLineGeometry(feature.geometry)) {
+        if (line.length < 2) continue;
+        collection.add({
+          positions: Cesium.Cartesian3.fromDegreesArray(line.flatMap(coord => [coord[0], coord[1]])),
+          width,
+          material: Cesium.Material.fromType('Color', { color })
+        });
+      }
+    }
+
+    function normalizeLineGeometry(geometry) {
+      if (!geometry) return [];
+      if (geometry.type === 'LineString') return [geometry.coordinates];
+      if (geometry.type === 'MultiLineString') return geometry.coordinates;
+      return [];
+    }
+
+    function normalizePolygonGeometry(geometry) {
+      if (!geometry) return [];
+      if (geometry.type === 'Polygon') return [geometry.coordinates];
+      if (geometry.type === 'MultiPolygon') return geometry.coordinates;
+      return [];
+    }
+
+    function polygonHierarchyFromRings(rings) {
+      const exterior = ringToPositions(rings[0]);
+      const holes = rings.slice(1)
+        .map(ring => new Cesium.PolygonHierarchy(ringToPositions(ring)))
+        .filter(hole => hole.positions.length >= 3);
+      return new Cesium.PolygonHierarchy(exterior, holes);
+    }
+
+    function ringToPositions(ring) {
+      const positions = [];
+      for (let index = 0; index < ring.length; index++) {
+        const coord = ring[index];
+        const isClosingPoint = index === ring.length - 1 &&
+          ring.length > 1 &&
+          coord[0] === ring[0][0] &&
+          coord[1] === ring[0][1];
+        if (!isClosingPoint) {
+          positions.push(Cesium.Cartesian3.fromDegrees(coord[0], coord[1]));
+        }
+      }
+      return positions;
+    }
+
+    function colorForHeight(height) {
+      if (height >= 70) return Cesium.Color.fromCssColorString('#7b62c9');
+      if (height >= 45) return Cesium.Color.fromCssColorString('#477eb8');
+      if (height >= 25) return Cesium.Color.fromCssColorString('#3d9c92');
+      if (height >= 12) return Cesium.Color.fromCssColorString('#d5a24c');
+      return Cesium.Color.fromCssColorString('#c98257');
+    }
+
+    function roadColor(highway) {
+      if (/motorway|trunk/.test(highway)) return Cesium.Color.fromCssColorString('#b98b3e').withAlpha(0.82);
+      if (/primary|secondary/.test(highway)) return Cesium.Color.fromCssColorString('#d2b66d').withAlpha(0.72);
+      if (/tertiary|residential|living_street|unclassified/.test(highway)) return Cesium.Color.fromCssColorString('#eee4cf').withAlpha(0.52);
+      return Cesium.Color.fromCssColorString('#e8ddc9').withAlpha(0.38);
+    }
+
+    function roadWidth(highway) {
+      if (/motorway|trunk/.test(highway)) return 4.2;
+      if (/primary|secondary/.test(highway)) return 3.2;
+      if (/tertiary|residential|living_street|unclassified/.test(highway)) return 1.8;
+      return 1;
+    }
+
+    function roadFeaturePriority(feature) {
+      const highway = getFeatureTags(feature).highway || '';
+      if (/motorway|trunk/.test(highway)) return 0;
+      if (/primary|secondary/.test(highway)) return 1;
+      if (/tertiary/.test(highway)) return 2;
+      if (/residential|living_street|unclassified/.test(highway)) return 3;
+      return 4;
+    }
+
+    function waterColor(kind) {
+      if (kind === 'river') return Cesium.Color.fromCssColorString('#3f9fc6').withAlpha(0.86);
+      if (kind === 'canal') return Cesium.Color.fromCssColorString('#58aac8').withAlpha(0.78);
+      return Cesium.Color.fromCssColorString('#75b7ca').withAlpha(0.58);
+    }
+
+    function waterWidth(kind) {
+      if (kind === 'river') return 10;
+      if (kind === 'canal') return 7;
+      return 3;
+    }
+
+    function getNumericProperty(entity, name, time, fallback) {
+      if (!entity.properties || !entity.properties[name]) return fallback;
+      const value = entity.properties[name].getValue(time);
+      const number = Number(value);
+      return Number.isFinite(number) ? number : fallback;
+    }
+
+    function getTags(entity, time) {
+      if (!entity.properties || !entity.properties.tags) return {};
+      return entity.properties.tags.getValue(time) || {};
+    }
+
+    function getFeatureTags(feature) {
+      return feature.properties && feature.properties.tags || {};
+    }
+
+    function geometryCollectionBounds(geojson) {
+      const bounds = emptyBounds();
+      for (const feature of geojson.features || []) {
+        mergeBounds(bounds, geometryBounds(feature.geometry));
+      }
+      return bounds;
+    }
+
+    function geometryBounds(geometry) {
+      const bounds = emptyBounds();
+      if (!geometry) return bounds;
+      walkCoordinates(geometry.coordinates, coord => {
+        include(bounds, coord[0], coord[1]);
+      });
+      return bounds;
+    }
+
+    function emptyBounds() {
+      return { minLon: Infinity, minLat: Infinity, maxLon: -Infinity, maxLat: -Infinity };
+    }
+
+    function include(bounds, lon, lat) {
+      bounds.minLon = Math.min(bounds.minLon, lon);
+      bounds.minLat = Math.min(bounds.minLat, lat);
+      bounds.maxLon = Math.max(bounds.maxLon, lon);
+      bounds.maxLat = Math.max(bounds.maxLat, lat);
+    }
+
+    function mergeBounds(target, source) {
+      target.minLon = Math.min(target.minLon, source.minLon);
+      target.minLat = Math.min(target.minLat, source.minLat);
+      target.maxLon = Math.max(target.maxLon, source.maxLon);
+      target.maxLat = Math.max(target.maxLat, source.maxLat);
+    }
+
+    function expandBounds(bounds, pad) {
+      return {
+        minLon: bounds.minLon - pad,
+        minLat: bounds.minLat - pad,
+        maxLon: bounds.maxLon + pad,
+        maxLat: bounds.maxLat + pad
+      };
+    }
+
+    function boundsIntersect(a, b) {
+      return a.minLon <= b.maxLon &&
+        a.maxLon >= b.minLon &&
+        a.minLat <= b.maxLat &&
+        a.maxLat >= b.minLat;
+    }
+
+    function cameraLonLatBounds() {
+      const rectangle = viewer.camera.computeViewRectangle(viewer.scene.globe.ellipsoid);
+      if (!rectangle) return null;
+      return {
+        minLon: Cesium.Math.toDegrees(rectangle.west),
+        minLat: Cesium.Math.toDegrees(rectangle.south),
+        maxLon: Cesium.Math.toDegrees(rectangle.east),
+        maxLat: Cesium.Math.toDegrees(rectangle.north)
+      };
+    }
+
+    function centerBounds(lon, lat, radius) {
+      return {
+        minLon: lon - radius,
+        minLat: lat - radius,
+        maxLon: lon + radius,
+        maxLat: lat + radius
+      };
+    }
+
+    function boatStartBounds() {
+      const start = SEINE_BOAT.route[0];
+      return centerBounds(start[0], start[1], BOAT_START_VIEW_RADIUS);
+    }
+
+    function boundsCenter(bounds) {
+      return {
+        lon: (bounds.minLon + bounds.maxLon) * 0.5,
+        lat: (bounds.minLat + bounds.maxLat) * 0.5
+      };
+    }
+
+    function centerDistance(a, b) {
+      return Math.hypot(a.lon - b.lon, a.lat - b.lat);
+    }
+
+    function pickTiles(tiles, bounds, limit) {
+      const centerLon = (bounds.minLon + bounds.maxLon) * 0.5;
+      const centerLat = (bounds.minLat + bounds.maxLat) * 0.5;
+      return tiles
+        .filter(tile => tileBoundsIntersect(tile.bounds, bounds))
+        .sort((a, b) => tileDistance(a, centerLon, centerLat) - tileDistance(b, centerLon, centerLat))
+        .slice(0, limit);
+    }
+
+    function pickBoatRouteTiles(tiles, limit) {
+      return tiles
+        .filter(tile => tileIntersectsBoatRoute(tile.bounds))
+        .sort((a, b) => boatRouteTileOrder(a) - boatRouteTileOrder(b))
+        .slice(0, limit);
+    }
+
+    function tileIntersectsBoatRoute(tileBounds) {
+      for (let index = 1; index < SEINE_BOAT.route.length; index++) {
+        const start = SEINE_BOAT.route[index - 1];
+        const end = SEINE_BOAT.route[index];
+        const segmentBounds = expandBounds({
+          minLon: Math.min(start[0], end[0]),
+          minLat: Math.min(start[1], end[1]),
+          maxLon: Math.max(start[0], end[0]),
+          maxLat: Math.max(start[1], end[1])
+        }, BOAT_ROUTE_TILE_PAD);
+        if (tileBoundsIntersect(tileBounds, segmentBounds)) return true;
+      }
+      return false;
+    }
+
+    function boatRouteTileOrder(tile) {
+      const centerLon = (tile.bounds[0] + tile.bounds[2]) * 0.5;
+      const centerLat = (tile.bounds[1] + tile.bounds[3]) * 0.5;
+      let best = Infinity;
+      for (let index = 1; index < SEINE_BOAT.route.length; index++) {
+        const start = SEINE_BOAT.route[index - 1];
+        const end = SEINE_BOAT.route[index];
+        const minLon = Math.min(start[0], end[0]);
+        const maxLon = Math.max(start[0], end[0]);
+        const minLat = Math.min(start[1], end[1]);
+        const maxLat = Math.max(start[1], end[1]);
+        if (
+          centerLon >= minLon - BOAT_ROUTE_TILE_PAD &&
+          centerLon <= maxLon + BOAT_ROUTE_TILE_PAD &&
+          centerLat >= minLat - BOAT_ROUTE_TILE_PAD &&
+          centerLat <= maxLat + BOAT_ROUTE_TILE_PAD
+        ) {
+          best = Math.min(best, index);
+        }
+      }
+      return best === Infinity ? SEINE_BOAT.route.length : best;
+    }
+
+    function tileBoundsIntersect(tileBounds, bounds) {
+      return tileBounds[0] <= bounds.maxLon &&
+        tileBounds[2] >= bounds.minLon &&
+        tileBounds[1] <= bounds.maxLat &&
+        tileBounds[3] >= bounds.minLat;
+    }
+
+    function tileDistance(tile, lon, lat) {
+      const centerLon = (tile.bounds[0] + tile.bounds[2]) * 0.5;
+      const centerLat = (tile.bounds[1] + tile.bounds[3]) * 0.5;
+      return Math.hypot(centerLon - lon, centerLat - lat);
+    }
+
+    function walkCoordinates(value, visit) {
+      if (!value) return;
+      if (typeof value[0] === 'number') {
+        visit(value);
+        return;
+      }
+      for (const item of value) walkCoordinates(item, visit);
+    }
+  </script>
+</body>
+</html>

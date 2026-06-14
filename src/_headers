@@ -1,0 +1,8 @@
+/download/*.geojson
+  Cache-Control: public, max-age=604800
+
+/download/tiles/*.geojson
+  Cache-Control: public, max-age=604800
+
+/download/tiles/index.json
+  Cache-Control: public, max-age=300
